@@ -12,6 +12,7 @@ Board-level repair reference for the Raspberry Pi 400, PCB revision 1.0 (initial
 
 ## Sections
 - [Test Points](test-points.md) - Test point map and expected readings
+- [Boardview](../boardview/index.md) - Interactive reverse-engineered board layout ([open ↗](https://dpetzel.github.io/pi400-boardview/))
 
 
 ---

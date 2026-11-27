@@ -115,6 +115,7 @@ nav:
       - Rev 1.0:
         - Overview: pi400/rev-1.0/index.md
         - Test Points: pi400/rev-1.0/test-points.md
+      - Boardview: pi400/boardview/index.md
     - Pi 3:
       - Overview: pi3/index.md
       - 3B:
