@@ -7,30 +7,68 @@
     electronics education. Treat everything here as "best guess" — it may be
     wrong, incomplete, or misleading.
 
-This diagram shows how 5V power travels through the board from the USB-C
-input. The DA9091 PMIC controls a DMG7430LFG N-channel MOSFET as a hot-swap
-switch, ramping the gate over ~400µs to limit inrush current into the >350µF
-of capacitance on the 5V rail.
+This page shows how 5V gets from the USB-C input to the rest of the board.
+In short: the USB-C 5V does **not** go straight onto the board's 5V rail. It
+stops at a MOSFET switch, and the DA9091 PMIC (U5) turns that switch on slowly
+so the rail's >350µF of capacitance charges without a big inrush spike.
 
 Parts are referred to by board reference (e.g. J1, U5) or part number; find them in the
 [Pi 5 Boardview](../boardview/index.md).
 
-## Power Flow
+## Power Path
+
+Power flows left to right. The PMIC sits off to the side: it *watches* the
+input and *drives* the switch, but the power itself goes through the MOSFET.
 
 ```mermaid
 flowchart LR
-    USB(["⚡ USB-C (J1)"]) -- "5V In → Drain" --> MOSFET["N-Ch MOSFET\nDMG7430LFG\n(bottom side)"]
-    USB -- "Drain sense" --> PMIC_DRAIN["DA9091 Pin 21\nHOTSWAP_DRAIN"]
-    PMIC_GATE["DA9091 Pin 22\nHOTSWAP_GATE"] -- "Gate drive\n(~400µs ramp)" --> MOSFET
-    MOSFET -- "Source → 5V Rail" --> RAIL["5V Rail"]
-    RAIL --> PMIC_5V["DA9091 Pins 7 & 9\n(+5V Input)"]
-    RAIL --> BOARD["Rest of Board"]
-    RAIL -. "Probe here" .-> TP63["📍 TP63 (5V)"]
+    USB(["⚡ USB-C (J1)<br/>5V in"])
+    MOSFET["DMG7430LFG<br/>N-ch MOSFET switch<br/>(bottom side)"]
+    RAIL(["5V Rail<br/>📍 TP63"])
+    LOADS["Rest of board<br/>(USB ports, fan, GPIO 5V …)"]
+    BUCKS["DA9091 regulator inputs<br/>pins 7 & 9<br/>→ makes the lower rails"]
+    PMIC{{"DA9091 PMIC (U5)<br/>hot-swap controller"}}
 
-    PMIC_DRAIN --- PMIC["DA9091 PMIC\n(U5)"]
-    PMIC_GATE --- PMIC
-    PMIC_5V --- PMIC
+    USB == "drain (pins 5–8)" ==> MOSFET
+    MOSFET == "source (pins 1–3)" ==> RAIL
+    RAIL ==> LOADS
+    RAIL ==> BUCKS
+
+    USB -. "① senses input<br/>pin 21 HOTSWAP_DRAIN" .-> PMIC
+    PMIC -. "② ramps gate ~400µs<br/>pin 22 HOTSWAP_GATE → ~9.7V" .-> MOSFET
 ```
+
+Thick arrows carry power; dotted arrows are control/sense signals. The
+numbers match the startup sequence below.
+
+!!! note "Why the PMIC appears on both ends"
+    The DA9091 shows up twice because it plays two separate roles. Its
+    hot-swap controller (pins 21/22) sits on the **input** side and decides
+    when to switch the 5V rail on. Once the rail is up, the same chip's
+    voltage regulators take their power **from** the rail (pins 7 & 9) to
+    make the lower-voltage rails. These are separate functions, so it isn't
+    a loop: the hot-swap controller does not need the 5V rail to turn the
+    switch on.
+
+## Startup Sequence
+
+| Step | What happens | What you should measure |
+|------|--------------|-------------------------|
+| **0. Unplugged** | Everything is off. | 0V everywhere. |
+| **① Plug in** | 5V from USB-C (J1) reaches the MOSFET drain (pins 5–8) and the PMIC's HOTSWAP_DRAIN sense input (pin 21). The MOSFET is still **off**, so the 5V rail is still empty. | ~5V on MOSFET pins 5–8. TP63 still ~0V. |
+| **② Gate ramp** | The PMIC sees the input voltage and ramps HOTSWAP_GATE (pin 22) up over about 400µs. The gate has to go well **above** 5V (~9.7V) to fully turn on an N-channel MOSFET whose source is sitting at 5V. | MOSFET pin 4 (gate) ≈ 9.72V once settled. |
+| **③ Rail charges** | As the gate rises, the MOSFET turns on gradually and the 5V rail climbs smoothly instead of jumping, which limits inrush current into the rail's >350µF of capacitance. | TP63 rises to ~5V. |
+| **④ Board powers up** | The 5V rail now feeds the rest of the board, and the DA9091's own regulators (pins 7 & 9) start generating the lower rails from it. | TP63 ≈ 5V; downstream rails per [Test Points](../rev-1.1/test-points.md). |
+
+### Reading a failure off the sequence
+
+- **5V at MOSFET drain, but no gate voltage** → stuck at step ①: the PMIC
+  isn't driving the gate (PMIC fault, or it's seeing a fault and refusing to
+  start).
+- **Gate at ~9.7V, but TP63 is low** → stuck at step ③: suspect the MOSFET
+  itself, or something shorting the 5V rail.
+- **TP63 at 5V, but lower rails missing** → past step ④: the 5V path is
+  fine; look at the PMIC's regulators and their outputs.
 
 ## MOSFET Pinout — DMG7430LFG-7 (bottom side)
 
